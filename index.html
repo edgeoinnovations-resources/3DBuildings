@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Manhattan - Empire State Building</title>
+
+    <!-- MapLibre GL JS -->
+    <script src="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.css" rel="stylesheet" />
+
+    <style>
+        /* Reset and full-screen map */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Info panel styling */
+        .info-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(26, 26, 46, 0.9);
+            color: #ffffff;
+            padding: 15px 20px;
+            border-radius: 8px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-size: 14px;
+            z-index: 1000;
+            max-width: 280px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .info-panel h2 {
+            margin-bottom: 8px;
+            color: #ff0000;
+            font-size: 16px;
+        }
+
+        .info-panel p {
+            margin-bottom: 10px;
+            line-height: 1.4;
+            color: #cccccc;
+        }
+
+        /* Rotation toggle button */
+        .rotate-btn {
+            background: #ff0000;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: background 0.3s;
+        }
+
+        .rotate-btn:hover {
+            background: #ff3333;
+        }
+
+        /* Popup styling */
+        .maplibregl-popup-content {
+            background: rgba(26, 26, 46, 0.95);
+            color: #ffffff;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        .maplibregl-popup-content h3 {
+            color: #ff0000;
+            margin-bottom: 5px;
+        }
+
+        .maplibregl-popup-close-button {
+            color: #ffffff;
+            font-size: 18px;
+        }
+
+        .maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+            border-top-color: rgba(26, 26, 46, 0.95);
+        }
+
+        /* Loading indicator */
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 18px;
+            font-family: 'Segoe UI', sans-serif;
+            z-index: 2000;
+        }
+    </style>
+</head>
+<body>
+    <!-- Map container -->
+    <div id="map"></div>
+
+    <!-- Loading indicator -->
+    <div class="loading" id="loading">Loading 3D buildings...</div>
+
+    <!-- Info panel with rotation control -->
+    <div class="info-panel">
+        <h2>Empire State Building</h2>
+        <p>3D visualization of Manhattan with the iconic Empire State Building highlighted in red.</p>
+        <button class="rotate-btn" id="rotateBtn">Start Rotation</button>
+    </div>
+
+    <script>
+        // ============================================
+        // CONFIGURATION
+        // ============================================
+
+        // Empire State Building coordinates
+        const ESB_COORDS = [-73.9857, 40.7484];
+
+        // ============================================
+        // MAP INITIALIZATION
+        // ============================================
+
+        const map = new maplibregl.Map({
+            container: 'map',
+            style: {
+                version: 8,
+                name: "Dark Manhattan 3D",
+                sources: {
+                    // Dark raster basemap from CARTO
+                    "carto-dark": {
+                        type: "raster",
+                        tiles: [
+                            "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+                            "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+                            "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png"
+                        ],
+                        tileSize: 256,
+                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+                    }
+                },
+                layers: [
+                    {
+                        id: "background",
+                        type: "background",
+                        paint: {
+                            "background-color": "#0a0a14"
+                        }
+                    },
+                    {
+                        id: "carto-dark-layer",
+                        type: "raster",
+                        source: "carto-dark",
+                        minzoom: 0,
+                        maxzoom: 20
+                    }
+                ],
+                glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
+            },
+            center: ESB_COORDS,
+            zoom: 16,
+            pitch: 60,
+            bearing: 25,
+            antialias: true,
+            maxPitch: 85
+        });
+
+        // Add navigation controls
+        map.addControl(new maplibregl.NavigationControl({
+            visualizePitch: true
+        }), 'top-right');
+
+        // Add scale control
+        map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
+
+        // ============================================
+        // LOAD BUILDING DATA
+        // ============================================
+
+        map.on('load', () => {
+            // Hide loading indicator
+            document.getElementById('loading').style.display = 'none';
+
+            // Load building GeoJSON from external file
+            fetch('buildings.geojson')
+                .then(response => response.json())
+                .then(buildingData => {
+                    // Add buildings source
+                    map.addSource('buildings', {
+                        type: 'geojson',
+                        data: buildingData
+                    });
+
+                    // ============================================
+                    // 3D BUILDING LAYERS
+                    // ============================================
+
+                    // Dark buildings layer (all buildings EXCEPT Empire State Building)
+                    map.addLayer({
+                        id: '3d-buildings-dark',
+                        source: 'buildings',
+                        type: 'fill-extrusion',
+                        filter: ['!=', ['get', 'name'], 'Empire State Building'],
+                        paint: {
+                            // Dark color for all buildings
+                            'fill-extrusion-color': '#1a1a2e',
+
+                            // Use actual height from data
+                            'fill-extrusion-height': ['get', 'height'],
+
+                            // Base at ground level
+                            'fill-extrusion-base': 0,
+
+                            // Slight transparency for depth effect
+                            'fill-extrusion-opacity': 0.9
+                        }
+                    });
+
+                    // Empire State Building in vivid red
+                    map.addLayer({
+                        id: '3d-buildings-esb',
+                        source: 'buildings',
+                        type: 'fill-extrusion',
+                        filter: ['==', ['get', 'name'], 'Empire State Building'],
+                        paint: {
+                            // Vivid red color
+                            'fill-extrusion-color': '#ff0000',
+
+                            // Use actual height (443.2m)
+                            'fill-extrusion-height': ['get', 'height'],
+
+                            // Base at ground level
+                            'fill-extrusion-base': 0,
+
+                            // Full opacity
+                            'fill-extrusion-opacity': 1,
+
+                            // Vertical gradient for visual interest
+                            'fill-extrusion-vertical-gradient': true
+                        }
+                    });
+
+                    // ============================================
+                    // POPUP FOR BUILDINGS
+                    // ============================================
+
+                    const popup = new maplibregl.Popup({
+                        closeButton: true,
+                        closeOnClick: false
+                    });
+
+                    // Change cursor on building hover
+                    map.on('mouseenter', '3d-buildings-esb', () => {
+                        map.getCanvas().style.cursor = 'pointer';
+                    });
+
+                    map.on('mouseleave', '3d-buildings-esb', () => {
+                        map.getCanvas().style.cursor = '';
+                    });
+
+                    // Show popup on Empire State Building click
+                    map.on('click', '3d-buildings-esb', (e) => {
+                        const feature = e.features[0];
+                        const props = feature.properties;
+
+                        popup.setLngLat(e.lngLat)
+                            .setHTML(`
+                                <h3>${props.name}</h3>
+                                <p><strong>Height:</strong> ${props.height}m (1,454 ft)</p>
+                                <p><strong>Floors:</strong> 102</p>
+                                <p><strong>Built:</strong> 1931</p>
+                                <p style="font-size: 12px; color: #999; margin-top: 10px;">
+                                    One of the most iconic skyscrapers in the world,
+                                    the Empire State Building was the tallest building
+                                    in the world for nearly 40 years.
+                                </p>
+                            `)
+                            .addTo(map);
+                    });
+
+                    // Also show popup for other buildings on click
+                    map.on('click', '3d-buildings-dark', (e) => {
+                        const feature = e.features[0];
+                        const props = feature.properties;
+
+                        if (props.name) {
+                            popup.setLngLat(e.lngLat)
+                                .setHTML(`
+                                    <h3>${props.name}</h3>
+                                    <p><strong>Height:</strong> ${Math.round(props.height)}m</p>
+                                    <p><strong>Type:</strong> ${props.building_type}</p>
+                                `)
+                                .addTo(map);
+                        }
+                    });
+
+                    map.on('mouseenter', '3d-buildings-dark', () => {
+                        map.getCanvas().style.cursor = 'pointer';
+                    });
+
+                    map.on('mouseleave', '3d-buildings-dark', () => {
+                        map.getCanvas().style.cursor = '';
+                    });
+                })
+                .catch(error => {
+                    console.error('Error loading buildings:', error);
+                    document.getElementById('loading').textContent = 'Error loading buildings';
+                });
+        });
+
+        // ============================================
+        // ROTATION ANIMATION
+        // ============================================
+
+        let isRotating = false;
+        let animationFrame;
+
+        function rotateCamera(timestamp) {
+            map.rotateTo((timestamp / 100) % 360, { duration: 0 });
+            animationFrame = requestAnimationFrame(rotateCamera);
+        }
+
+        const rotateBtn = document.getElementById('rotateBtn');
+
+        rotateBtn.addEventListener('click', () => {
+            if (isRotating) {
+                cancelAnimationFrame(animationFrame);
+                rotateBtn.textContent = 'Start Rotation';
+                isRotating = false;
+            } else {
+                rotateCamera(0);
+                rotateBtn.textContent = 'Stop Rotation';
+                isRotating = true;
+            }
+        });
+
+        // Stop rotation when user interacts with the map
+        map.on('mousedown', () => {
+            if (isRotating) {
+                cancelAnimationFrame(animationFrame);
+                rotateBtn.textContent = 'Start Rotation';
+                isRotating = false;
+            }
+        });
+
+        // ============================================
+        // RESPONSIVE HANDLING
+        // ============================================
+
+        window.addEventListener('resize', () => {
+            map.resize();
+        });
+
+        if (window.self !== window.top) {
+            document.body.style.overflow = 'hidden';
+        }
+    </script>
+</body>
+</html>
